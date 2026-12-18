@@ -10,9 +10,10 @@ Gradle version catalogs.
 Once a week (the consumer owns the cron), the workflow moves every entry in
 `gradle/libs.versions.toml` to the newest **stable** release **within its
 current major**, runs the consumer's own Gradle checks against the result,
-and opens one batched pull request — assigned to the repo owner, with
-auto-merge armed so a clean batch lands once the consumer's required checks
-pass.
+and opens one batched pull request with auto-merge armed, so a clean batch
+lands once the consumer's required checks pass. Only a batch that needs a
+human (failing checks, a review flag, or no auto-merge) is assigned to the
+repo owner, so a clean one sends no notification.
 
 - **No majors.** A major is a deliberate, human-initiated migration. The
   newest major is *reported* in the PR body under "Held back", never taken.
@@ -133,7 +134,7 @@ Inputs (all optional): `catalog`, `cooldown-days`, `java-version`, `checks`
 release-worthy change, since a dependency bump does change the shipped
 build and its subject ships straight to Play/Firebase release notes on the
 Android repos), and `ci-workflow` (default
-`android-ci.yml`) — a consumer workflow dispatched against the pushed
+`ci.yml`) — a consumer workflow dispatched against the pushed
 branch. A pull request opened under GITHUB_TOKEN's identity DOES trigger a
 consumer's own `on: pull_request` workflows, same as any other, but GitHub
 gates that run pending manual approval, since that identity is not a
@@ -150,7 +151,9 @@ optional secrets, `app-id` and `app-private-key`, do the same via a GitHub
 App installation instead; see [`docs/GITHUB_APP.md`](docs/GITHUB_APP.md).
 `token` takes priority if both are set. Providing `app-id` without
 `app-private-key`, or vice versa, is refused: a partial credential mints no
-token.
+token. A credential GitHub rejects (HTTP 401: an expired or revoked PAT) no
+longer fails the batch: it opens its pull request as GITHUB_TOKEN instead,
+dispatching CI as above, and says at the top of the body where to renew it.
 
 **Unattended landing needs the ruleset to require branches up to date**
 (strict required status checks). The publish job verifies that policy

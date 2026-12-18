@@ -38,6 +38,14 @@
 
 ## Decisions needing review
 
+- **A dead batch credential falls back to GITHUB_TOKEN** (2026-12-18, ported
+  from npm-update): a 401 from the PAT or App token opens the PR as
+  GITHUB_TOKEN with a warning in the body, rather than failing the run. The
+  alternative was failing loudly, which is what happened for weeks unseen.
+- **`ci-workflow` defaults to `ci.yml`** (2026-12-18): no consumer has an
+  `android-ci.yml` any more, so the old default dispatched nothing (HTTP 404)
+  whenever a batch needed a dispatch.
+
 Autopilot guesses (2026-08-17), recorded so they get a human look:
 
 - **The publish job now runs `check-gradle-update.mjs --verify-upstream`**,
