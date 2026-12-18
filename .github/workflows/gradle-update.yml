@@ -2452,8 +2452,10 @@ jobs:
           # it anyway sent a notification for every batch once the App, not
           # the owner's PAT, opened them (2026-12-18) -- GitHub had dropped
           # the owner's self-request silently. Non-fatal: an
-          # opened-but-unassigned PR is recoverable.
-          if [ "$auto_merge" != true ]; then
+          # opened-but-unassigned PR is recoverable. Armed is not enough when
+          # nothing started CI: the required checks then wait on a person,
+          # and auto-merge with them (Codex, rust-update#44).
+          if [ "$auto_merge" != true ] || { [ "$nondefault_opened_pr" != 'true' ] && [ "$ci_started" != true ]; }; then
             reviewer="$GITHUB_REPOSITORY_OWNER"
             if ! gh pr edit "$pr" --add-assignee "$reviewer" --add-reviewer "$reviewer"; then
               echo "Could not assign or request review from @$reviewer — the PR is open and needs a look." \

@@ -203,3 +203,10 @@ test("a failing batch is assigned to the owner for review", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(assigned(r), r.calls.join("\n"));
 });
+
+test("an armed batch whose CI nothing started is still assigned", () => {
+  const r = openPr({ CREDENTIAL_REJECTED: "true", NONDEFAULT_TOKEN_USED: "false", CI_WORKFLOW: "" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.calls.some((c) => c.startsWith("pr merge --auto")), r.calls.join("\n"));
+  assert.ok(assigned(r), r.calls.join("\n"));
+});
