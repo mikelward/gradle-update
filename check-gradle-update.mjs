@@ -47,6 +47,7 @@ import {
   parseCatalog,
   splitList,
   variantOf,
+  isRobolectricJarStep,
   versionRefOf,
 } from "./update-versions.mjs";
 
@@ -154,7 +155,14 @@ export const validateCatalogUpdate = (oldText, newText) => {
       );
       continue;
     }
-    if (variantOf(after.version) !== variantOf(before.version)) {
+    // Robolectric's framework jar names its build in the version, so a step
+    // to the build a newer Robolectric needs reads as a variant switch.
+    // Same Android version and instrumentation level only (update-versions
+    // "Robolectric's Android framework jar").
+    if (
+      variantOf(after.version) !== variantOf(before.version) &&
+      !isRobolectricJarStep(before.version, after.version)
+    ) {
       errors.push(
         `${at}: ${before.key}: ${before.version} -> ${after.version} switches the ` +
           "variant suffix; an upgrade must preserve it (guava's -android vs -jre)",
