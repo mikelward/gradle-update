@@ -2205,9 +2205,17 @@ jobs:
               if ! key=$(batch_key "$ref" "$old") || [[ ! $key < $current ]]; then
                 continue
               fi
-              if ! others=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/$old/commits?per_page=100" \
-                --jq '[.[] | select((.author.login // "") | endswith("[bot]") | not)] | length'); then
+              # One line per commit, across every page. GitHub lists at most 250
+              # commits on a PR, so a longer one may hide a person's: keep it open.
+              if ! authors=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/$old/commits?per_page=100" \
+                --jq '.[] | if ((.author.login // "") | endswith("[bot]")) then "bot" else "person" end'); then
                 echo "::warning::Could not read the commits of PR #$old; leaving it open."
+                continue
+              fi
+              total=$(grep -c . <<<"$authors" || true)
+              others=$(grep -c '^person$' <<<"$authors" || true)
+              if [ "$total" -ge 250 ]; then
+                echo "PR #$old has more commits than GitHub lists, so it stays open beside #$pr." >> "$GITHUB_STEP_SUMMARY"
                 continue
               fi
               if [ "$others" != 0 ]; then

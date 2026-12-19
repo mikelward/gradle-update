@@ -987,7 +987,7 @@ function runCloseSuperseded({ prs, commits, failClose = false, branch = "deps/up
     const bin = join(dir, "bin");
     mkdirSync(bin);
     writeFileSync(join(dir, "prs.txt"), prs.join("\n") + (prs.length ? "\n" : ""));
-    for (const [n, others] of Object.entries(commits)) writeFileSync(join(dir, `commits-${n}.txt`), `${others}\n`);
+    for (const [n, c] of Object.entries(commits)) writeFileSync(join(dir, `commits-${n}.txt`), Array.isArray(c) ? c.map((a) => `${a}\n`).join("") : `bot\n${"person\n".repeat(c)}`);
     // The stub applies no jq: it returns what the real --jq would print.
     writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
 echo "$*" >> "${dir}/calls.log"
@@ -1074,6 +1074,20 @@ test("a plain-date branch reused after a fallback still closes that fallback", (
 
 test("the earlier-batch query reads every page", () => {
   assert.match(workflow, /gh api --paginate "repos\/\$\{GITHUB_REPOSITORY\}\/pulls\?state=open&base=/);
+});
+
+test("a person's commit past the first page of commits keeps the PR open", () => {
+  const authors = [...Array(150).fill("bot"), "person"];
+  const { calls, summary } = runCloseSuperseded({ prs: ["7 deps/update-2026-12-19"], commits: { 7: authors } });
+  assert.match(calls, /api --paginate repos\/[^ ]*\/pulls\/7\/commits/);
+  assert.doesNotMatch(calls, /-X (POST|PATCH|DELETE)/);
+  assert.match(summary, /PR #7 has commits not from a bot, so it stays open beside #9\./);
+});
+
+test("a PR with more commits than GitHub lists stays open", () => {
+  const { calls, summary } = runCloseSuperseded({ prs: ["7 deps/update-2026-12-19"], commits: { 7: Array(250).fill("bot") } });
+  assert.doesNotMatch(calls, /-X (POST|PATCH|DELETE)/);
+  assert.match(summary, /PR #7 has more commits than GitHub lists, so it stays open beside #9\./);
 });
 
 test("a branch that isn't a batch name is never closed", () => {
