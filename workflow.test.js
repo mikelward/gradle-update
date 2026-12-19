@@ -974,7 +974,7 @@ test("both jobs read the same extra-repositories and no-cooldown-for inputs", ()
 
 // Runs the real close_superseded() from the workflow text against a stub
 // `gh` that serves canned PR lists and commit authors and logs every call.
-function runCloseSuperseded({ prs, commits, failClose = false, branch = "deps/update-2026-12-20" }) {
+function runCloseSuperseded({ prs, commits, failClose = false, branch = "deps/update-2026-12-20", pr = "9" }) {
   const start = workflow.indexOf("batch_key() {");
   assert.notEqual(start, -1, "batch_key() not found in gradle-update.yml");
   const fnStart = workflow.indexOf("close_superseded() {", start);
@@ -1003,7 +1003,7 @@ esac
     const script = `set -eo pipefail\n${fn}\nexport BRANCH=${branch}\nclose_superseded\necho DONE\n`;
     const out = execFileSync("bash", ["-c", script], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEFAULT_BRANCH: "main", GITHUB_STEP_SUMMARY: summary, pr: "9" },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEFAULT_BRANCH: "main", GITHUB_STEP_SUMMARY: summary, pr },
     });
     const read = (f) => { try { return readFileSync(join(dir, f), "utf8"); } catch { return ""; } };
     return { out, calls: read("calls.log"), summary: read("summary.md") };
@@ -1048,15 +1048,32 @@ test("a rerun of an older run never closes a newer batch", () => {
   assert.doesNotMatch(calls, /-X (POST|PATCH|DELETE)/);
 });
 
-test("a same-day fallback closes that day's plain batch and earlier fallbacks, not later ones", () => {
+test("within a day, a batch closes the lower-numbered PRs and leaves higher ones", () => {
   const { calls } = runCloseSuperseded({
     branch: "deps/update-2026-12-20-run12-1",
-    prs: ["7 deps/update-2026-12-20", "8 deps/update-2026-12-20-run9-2", "9 deps/update-2026-12-20-run30-1"],
-    commits: { 7: 0, 8: 0, 9: 0 },
+    pr: "20",
+    prs: ["7 deps/update-2026-12-20", "8 deps/update-2026-12-20-run9-2", "25 deps/update-2026-12-20-run30-1"],
+    commits: { 7: 0, 8: 0, 25: 0 },
   });
   assert.match(calls, /-X PATCH repos\/o\/r\/pulls\/7 /);
   assert.match(calls, /-X PATCH repos\/o\/r\/pulls\/8 /);
-  assert.doesNotMatch(calls, /pulls\/9/);
+  assert.doesNotMatch(calls, /pulls\/25/);
+});
+
+test("a plain-date branch reused after a fallback still closes that fallback", () => {
+  // The second run of the day used a fallback branch and deleted the
+  // plain one; the third reuses the plain name with a newer PR.
+  const { calls } = runCloseSuperseded({
+    branch: "deps/update-2026-12-20",
+    pr: "30",
+    prs: ["20 deps/update-2026-12-20-run12-1"],
+    commits: { 20: 0 },
+  });
+  assert.match(calls, /-X PATCH repos\/o\/r\/pulls\/20 -f state=closed/);
+});
+
+test("the earlier-batch query reads every page", () => {
+  assert.match(workflow, /gh api --paginate "repos\/\$\{GITHUB_REPOSITORY\}\/pulls\?state=open&base=/);
 });
 
 test("a branch that isn't a batch name is never closed", () => {
