@@ -1,19 +1,22 @@
 # gradle-update
 
-Weekly Gradle dependency batches for mikelward's JVM/Android repos, as a
+Daily Gradle dependency batches for mikelward's JVM/Android repos, as a
 reusable GitHub Actions workflow — the sibling of
 [npm-update](https://github.com/mikelward/npm-update) for repos built on
 Gradle version catalogs.
 
 ## What it does
 
-Once a week (the consumer owns the cron), the workflow moves every entry in
+Once a day (the consumer owns the cron), the workflow moves every entry in
 `gradle/libs.versions.toml` to the newest **stable** release **within its
 current major**, runs the consumer's own Gradle checks against the result,
 and opens one batched pull request with auto-merge armed, so a clean batch
 lands once the consumer's required checks pass. Only a batch that needs a
 human (failing checks, a review flag, or no auto-merge) is assigned to the
-repo owner, so a clean one sends no notification.
+repo owner, so a clean one sends no notification. Opening a batch closes
+any earlier batch PR still open and deletes its branch, unless that PR
+carries a commit not authored by a bot (a hand fix), so a blocked batch
+leaves one open PR rather than one a day.
 
 - **No majors.** A major is a deliberate, human-initiated migration. The
   newest major is *reported* in the PR body under "Held back", never taken.
@@ -101,7 +104,7 @@ A consumer keeps one small caller workflow, e.g.
 name: Dependency update
 on:
   schedule:
-    - cron: '17 6 * * 6'   # Saturdays, off the congested top of the hour
+    - cron: '17 6 * * *'   # daily, off the congested top of the hour
   workflow_dispatch:
 permissions: {}
 concurrency:
