@@ -27,6 +27,12 @@ leaves one open PR rather than one a day.
   next-newest eligible one, so a compromised release has time to be yanked
   before an unattended job takes it. Publish dates come from the
   `Last-Modified` header on each version's POM.
+- **Robolectric's framework jar moves with Robolectric.** A pinned
+  `org.robolectric:android-all-instrumented` must be the exact build its
+  Robolectric release looks for, which Robolectric records only in code. When
+  Robolectric moves, the pin moves to the newest build of the same Android
+  version and instrumentation level published no later than that release,
+  and never on its own. No match is reported, not guessed.
 - **Shared version keys move together.** A key referenced by several
   libraries only moves to a version published for every one of them.
 - **Stable only.** `alpha` / `beta` / `rc` / `M1` / `eap` / `dev` /

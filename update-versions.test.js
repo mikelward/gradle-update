@@ -28,6 +28,7 @@ import {
   splitList,
   httpsFetcher,
   unmanagedPinLine,
+  isRobolectricJarStep,
 } from "./update-versions.mjs";
 
 // ---------------------------------------------------------------------------
@@ -1735,4 +1736,126 @@ test("a waiver coordinate that does match is not reported as unmatched", async (
     report.unmanaged.filter((u) => u.startsWith("no-cooldown-for")),
     [],
   );
+});
+
+// ---------------------------------------------------------------------------
+// Robolectric's framework jar moves with Robolectric.
+// ---------------------------------------------------------------------------
+
+const ROBO_CATALOG = `[versions]
+robolectric = "4.17"
+robolectricAndroidAll = "16-robolectric-13921718-i7"
+
+[libraries]
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
+`;
+
+const roboModules = ({ robolectric = ["4.17", "4.18.1"], jars, dates = {} }) => ({
+  "org.robolectric:robolectric": {
+    versions: robolectric,
+    dates: { "4.17": OLD, "4.18.1": "2026-08-01T00:00:00Z", ...dates.robolectric },
+  },
+  "org.robolectric:android-all-instrumented": {
+    versions: Object.keys(jars),
+    dates: jars,
+  },
+});
+
+test("updateCatalog moves Robolectric's jar to the build published for the new Robolectric", async () => {
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({
+      jars: {
+        "16-robolectric-13921718-i7": OLD,
+        "16-robolectric-13921718-2-i7": "2026-07-28T00:00:00Z",
+        // Published after 4.18.1, for a later Robolectric: not this one's.
+        "16-robolectric-14000000-i7": "2026-08-05T00:00:00Z",
+        // Another Android version and instrumentation level: never.
+        "17-robolectric-14100000-i7": "2026-07-20T00:00:00Z",
+        "16-robolectric-13921718-3-i8": "2026-07-29T00:00:00Z",
+      },
+    }),
+  );
+  assert.deepEqual(
+    report.changes.map((c) => [c.key, c.to]),
+    [
+      ["robolectric", "4.18.1"],
+      ["robolectricAndroidAll", "16-robolectric-13921718-2-i7"],
+    ],
+  );
+  assert.equal(report.errors.length, 0);
+  assert.match(report.text, /robolectricAndroidAll = "16-robolectric-13921718-2-i7"/);
+});
+
+test("updateCatalog leaves Robolectric's jar alone when Robolectric doesn't move", async () => {
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({ robolectric: ["4.17"], jars: { "16-robolectric-13921718-i7": OLD, "16-robolectric-13921718-2-i7": OLD } }),
+  );
+  assert.deepEqual(report.changes, []);
+});
+
+test("updateCatalog says so when no jar build matches the new Robolectric", async () => {
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({ jars: { "16-robolectric-13921718-i7": OLD, "16-robolectric-14000000-i7": "2026-08-05T00:00:00Z" } }),
+  );
+  assert.deepEqual(report.changes.map((c) => c.key), ["robolectric"]);
+  assert.ok(report.errors.some((e) => /robolectricAndroidAll: no org\.robolectric:android-all-instrumented build matches Robolectric 4\.18\.1/.test(e)));
+});
+
+test("updateCatalog holds Robolectric and its jar while the matching jar is cooling down", async () => {
+  // Robolectric's own cooldown is waived; the jar's is not.
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({
+      dates: { robolectric: { "4.18.1": "2026-08-14T00:00:00Z" } },
+      jars: { "16-robolectric-13921718-i7": OLD, "16-robolectric-13921718-2-i7": "2026-08-13T00:00:00Z" },
+    }),
+    { noCooldownFor: ["org.robolectric:robolectric"] },
+  );
+  assert.deepEqual(report.changes, []);
+  assert.deepEqual(report.waived, []);
+  assert.deepEqual(report.cooldown.map((c) => [c.key, c.to]), [
+    ["robolectricAndroidAll", null],
+    ["robolectric", null],
+  ]);
+  assert.match(report.text, /robolectric = "4\.17"/);
+});
+
+test("updateCatalog takes a cooling jar when its cooldown is waived too", async () => {
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({
+      dates: { robolectric: { "4.18.1": "2026-08-14T00:00:00Z" } },
+      jars: { "16-robolectric-13921718-i7": OLD, "16-robolectric-13921718-2-i7": "2026-08-13T00:00:00Z" },
+    }),
+    { noCooldownFor: ["org.robolectric:robolectric", "org.robolectric:android-all-instrumented"] },
+  );
+  assert.deepEqual(report.changes.map((c) => [c.key, c.to]), [
+    ["robolectric", "4.18.1"],
+    ["robolectricAndroidAll", "16-robolectric-13921718-2-i7"],
+  ]);
+  assert.deepEqual(report.waived.map((w) => w.key), ["robolectric", "robolectricAndroidAll"]);
+});
+
+test("updateCatalog reports a jar pin with no catalog Robolectric as unmanaged", async () => {
+  const catalog = `[versions]
+robolectricAndroidAll = "16-robolectric-13921718-i7"
+
+[libraries]
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
+`;
+  const { report } = await run(catalog, roboModules({ jars: { "16-robolectric-13921718-i7": OLD } }));
+  assert.deepEqual(report.changes, []);
+  assert.ok(report.unmanaged.some((u) => /^version robolectricAndroidAll: .*moves only with a catalog org\.robolectric:robolectric entry/.test(u)));
+});
+
+test("isRobolectricJarStep allows only a later build of the same Android version and instrumentation", () => {
+  assert.equal(isRobolectricJarStep("16-robolectric-13921718-i7", "16-robolectric-13921718-2-i7"), true);
+  assert.equal(isRobolectricJarStep("16-robolectric-13921718-2-i7", "16-robolectric-13921718-i7"), false);
+  assert.equal(isRobolectricJarStep("16-robolectric-13921718-i7", "17-robolectric-14100000-i7"), false);
+  assert.equal(isRobolectricJarStep("16-robolectric-13921718-i7", "16-robolectric-13921718-2-i8"), false);
+  assert.equal(isRobolectricJarStep("1.2.3", "1.2.4"), false);
 });

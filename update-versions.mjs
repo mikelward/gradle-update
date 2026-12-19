@@ -655,6 +655,79 @@ const MISSING_DATE_LIMIT = 5;
 //
 // Returns { to, heldMajor, cooldownSkipped, reasons } where `to` is null when
 // the key stays put.
+// ---------------------------------------------------------------------------
+// Robolectric's Android framework jar.
+//
+// A consumer that pins org.robolectric:android-all-instrumented (so Gradle,
+// not Robolectric at test time, downloads it) must pin EXACTLY the build
+// its Robolectric release looks for: Robolectric 4.18.1 resolves SDK 36 to
+// 16-robolectric-13921718-2-i7, and with the 4.17 jar still pinned every
+// Robolectric test fails with "Path is not a file" (travelmo, 2026-12-19).
+// Robolectric publishes no mapping as metadata, only in code, so the jar
+// moves in lockstep with Robolectric: the newest build of the same Android
+// version and instrumentation level published no later than the Robolectric
+// release the batch takes. Robolectric publishes the jars a release needs
+// before the release itself, so that is the one it looks for. A wrong pick
+// can only fail the consumer's own Robolectric tests, which the batch runs.
+// ---------------------------------------------------------------------------
+
+export const ROBOLECTRIC = "org.robolectric:robolectric";
+export const ROBOLECTRIC_JAR = "org.robolectric:android-all-instrumented";
+
+// "16-robolectric-13921718-2-i7" -> { android: "16", build: 13921718,
+// revision: 2, instrumentation: "7" }; null for any other shape.
+export const parseRobolectricJar = (v) => {
+  const m = /^(.+)-robolectric-(\d+)(?:-(\d+))?-i(\d+)$/.exec(v);
+  if (!m) return null;
+  return { android: m[1], build: Number(m[2]), revision: Number(m[3] ?? 0), instrumentation: m[4] };
+};
+
+// Whether `to` may replace `from` as the same jar for a newer Robolectric:
+// same Android version and instrumentation level, a later build.
+export const isRobolectricJarStep = (from, to) => {
+  const a = parseRobolectricJar(from);
+  const b = parseRobolectricJar(to);
+  if (!a || !b || a.android !== b.android || a.instrumentation !== b.instrumentation) return false;
+  return b.build > a.build || (b.build === a.build && b.revision > a.revision);
+};
+
+// The jar to pin beside Robolectric `robolectricTo`, or null to leave the
+// pin alone. `jarVersions` maps version -> repo, as fetchModuleVersions does;
+// `versionDate` is fetchVersionDate's shape. The matching build is the newest
+// one published no later than Robolectric; if it was published after
+// `cutoff` (the jar's own cooldown), `cooling` says so and nothing is taken:
+// an older build would not match this Robolectric either.
+export const decideRobolectricJar = async (current, robolectricDate, jarVersions, versionDate, cutoff = Infinity) => {
+  const reasons = [];
+  const module = { group: "org.robolectric", artifact: "android-all-instrumented" };
+  const steps = [...jarVersions.keys()]
+    .filter((v) => isRobolectricJarStep(current, v))
+    .sort((x, y) => {
+      const a = parseRobolectricJar(x);
+      const b = parseRobolectricJar(y);
+      return b.build - a.build || b.revision - a.revision;
+    });
+  let missing = 0;
+  for (const candidate of steps) {
+    if (missing >= MISSING_DATE_LIMIT) break;
+    const date = await versionDate(module, candidate, jarVersions.get(candidate));
+    if (date === null) {
+      reasons.push(`${candidate}: no publish date, so it can't be matched to the Robolectric release`);
+      missing++;
+      continue;
+    }
+    if (date.getTime() <= robolectricDate.getTime()) {
+      if (date.getTime() > cutoff) {
+        reasons.push(`${candidate}: published ${date.toISOString().slice(0, 10)}, inside the cooldown`);
+        return { to: null, cooling: true, reasons };
+      }
+      return { to: candidate, reasons };
+    }
+    reasons.push(`${candidate}: published ${date.toISOString().slice(0, 10)}, after the Robolectric release`);
+  }
+  return { to: null, reasons };
+};
+
 export const decideUpdate = async (
   key,
   current,
@@ -816,6 +889,9 @@ export const updateCatalog = async (
   const cooldown = [];
   const waived = [];
   const errors = [];
+  const jarKeys = [];
+  let robolectricManaged = false;
+  const robolectricRepos = new Map();
   for (const [key, { value, quote, line }] of versions) {
     const modules = modulesByKey.get(key);
     if (!modules) {
@@ -828,6 +904,12 @@ export const updateCatalog = async (
       unmanaged.push(`version ${key}: "${value}" is not a plain version`);
       continue;
     }
+    if (modules.every((m) => `${m.group}:${m.artifact}` === ROBOLECTRIC_JAR) && parseRobolectricJar(value)) {
+      // Moves with Robolectric, below, never on its own.
+      jarKeys.push({ key, value, quote, line, modules });
+      continue;
+    }
+    if (modules.some((m) => `${m.group}:${m.artifact}` === ROBOLECTRIC)) robolectricManaged = true;
     const availableByModule = [];
     let failed = false;
     for (const module of modules) {
@@ -869,6 +951,10 @@ export const updateCatalog = async (
       },
     );
     if (decision.to !== null) {
+      if (modules.some((m) => `${m.group}:${m.artifact}` === ROBOLECTRIC)) {
+        const i = modules.findIndex((m) => `${m.group}:${m.artifact}` === ROBOLECTRIC);
+        robolectricRepos.set(decision.to, availableByModule[i].get(decision.to));
+      }
       changes.push({ key, from: value, to: decision.to, line, quote, modules });
       // Said aloud rather than assumed: a reviewer reading the PR has to be
       // able to see that this key skipped the guard every other key faced.
@@ -883,6 +969,73 @@ export const updateCatalog = async (
       // weekly PR wants to know.
       cooldown.push({ key, from: value, to: decision.to, reasons: decision.reasons, modules });
     }
+  }
+
+  // Robolectric's framework jar follows whatever Robolectric did above, and
+  // only that: with no catalog Robolectric to follow, its pin is unmanaged.
+  if (!robolectricManaged) {
+    for (const jar of jarKeys) {
+      unmanaged.push(`version ${jar.key}: ${ROBOLECTRIC_JAR} moves only with a catalog ${ROBOLECTRIC} entry, and there is none`);
+    }
+  }
+  const robolectricChange = changes.find((c) =>
+    c.modules.some((m) => `${m.group}:${m.artifact}` === ROBOLECTRIC),
+  );
+  const jarChanges = [];
+  let jarCooling = null;
+  for (const jar of jarKeys) {
+    if (!robolectricChange) continue;
+    const module = { group: "org.robolectric", artifact: "robolectric" };
+    const robolectricDate = await fetchVersionDate(
+      module,
+      robolectricChange.to,
+      robolectricRepos.get(robolectricChange.to),
+      fetcher,
+    );
+    const result = await fetchModuleVersions(jar.modules[0], fetcher, repositories);
+    errors.push(...result.errors);
+    if (robolectricDate === null || result.errors.length > 0 || result.versions.size === 0) {
+      errors.push(
+        `${jar.key}: held — can't match ${ROBOLECTRIC_JAR} to Robolectric ${robolectricChange.to}` +
+          (robolectricDate === null ? " (no publish date for Robolectric)" : " (incomplete metadata)") +
+          `; Robolectric's tests will fail until ${jar.key} is moved by hand`,
+      );
+      continue;
+    }
+    const jarWaived = cooldownDays <= 0 || cooldownWaived(jar.modules, noCooldownFor);
+    const cutoff = jarWaived ? Infinity : now.getTime() - cooldownDays * 24 * 60 * 60 * 1000;
+    const decision = await decideRobolectricJar(
+      jar.value,
+      robolectricDate,
+      result.versions,
+      (m, v, repo) => fetchVersionDate(m, v, repo, fetcher),
+      cutoff,
+    );
+    if (decision.to !== null) {
+      jarChanges.push({ key: jar.key, from: jar.value, to: decision.to, line: jar.line, quote: jar.quote, modules: jar.modules });
+      if (jarWaived && cooldownDays > 0) waived.push({ key: jar.key, to: decision.to, modules: jar.modules });
+    } else if (decision.cooling) {
+      // The pair moves together or not at all: Robolectric without its
+      // matching jar fails every Robolectric test.
+      cooldown.push({ key: jar.key, from: jar.value, to: null, reasons: decision.reasons, modules: jar.modules });
+      jarCooling ??= jar.key;
+    } else if (decision.reasons.length > 0) {
+      errors.push(`${jar.key}: no ${ROBOLECTRIC_JAR} build matches Robolectric ${robolectricChange.to}: ${decision.reasons.join("; ")}`);
+    }
+  }
+  if (jarCooling !== null) {
+    changes.splice(changes.indexOf(robolectricChange), 1);
+    const w = waived.findIndex((x) => x.key === robolectricChange.key);
+    if (w !== -1) waived.splice(w, 1);
+    cooldown.push({
+      key: robolectricChange.key,
+      from: robolectricChange.from,
+      to: null,
+      reasons: [`${robolectricChange.to}: held until ${jarCooling}'s matching build clears the cooldown`],
+      modules: robolectricChange.modules,
+    });
+  } else {
+    changes.push(...jarChanges);
   }
 
   return {

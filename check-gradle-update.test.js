@@ -440,3 +440,11 @@ test("a waived coordinate needs no publish date at all", async () => {
   );
   assert.deepEqual(errors, []);
 });
+
+test("a step of Robolectric's framework jar to a later build passes; another Android version doesn't", () => {
+  const before = '[versions]\nrobolectricAndroidAll = "16-robolectric-13921718-i7"\n';
+  const ok = validateCatalogUpdate(before, before.replace("13921718-i7", "13921718-2-i7"));
+  assert.equal(ok.ok, true, ok.errors.join("; "));
+  const bad = validateCatalogUpdate(before, before.replace("16-robolectric-13921718-i7", "17-robolectric-14100000-i7"));
+  assert.equal(bad.ok, false);
+});
