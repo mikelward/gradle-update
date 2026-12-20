@@ -941,6 +941,43 @@ test("a non-empty commit-prefix still ships with exactly one separating space", 
   );
 });
 
+function runPrefixSubjectBlock({ commitPrefix, passed, reviewFlagged }) {
+  const script = `set -euo pipefail\n${extractPrefixTitleBlock(workflow)}\nprintf '%s' "$subject"\n`;
+  return execFileSync("bash", ["-c", script, "bash"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      COMMIT_PREFIX: commitPrefix ?? "",
+      PASSED: passed ?? "true",
+      REVIEW_FLAGGED: reviewFlagged ?? "false",
+    },
+  });
+}
+
+test("the commit subject never carries the verdict marker, so a fixed batch merges clean", () => {
+  // A rebase merge keeps the commit subject, and on the Android consumers
+  // that subject is a Play "What's new" bullet. snoozemo's 2026-12-20 batch
+  // went green after a hand fix and was merged with "— CHECKS FAILING" still
+  // in its commit subject, which then shipped as a release-note line. The
+  // marker belongs on the PR title, where a reviewer reads it; the subject
+  // is the same bare line whatever the verdict.
+  for (const commitPrefix of ["", "internal:"]) {
+    const bare = commitPrefix ? `${commitPrefix} Update dependencies` : "Update dependencies";
+    for (const passed of ["true", "false"]) {
+      for (const reviewFlagged of ["true", "false"]) {
+        assert.equal(runPrefixSubjectBlock({ commitPrefix, passed, reviewFlagged }), bare);
+      }
+    }
+  }
+  assert.match(workflow, /git commit -q -m "\$subject"/, "the batch commit must use $subject, not the marked $title");
+  assert.doesNotMatch(workflow, /git commit -q -m "\$title"/);
+  assert.match(
+    workflow,
+    /git log -1 --format=%B FETCH_HEAD\)" = "\$subject"/,
+    "rerun adoption must compare the branch's commit message against $subject",
+  );
+});
+
 test("both jobs read the same extra-repositories and no-cooldown-for inputs", () => {
   // The publish job re-derives the waiver and re-asks the repositories from
   // its own clean context. If the two jobs were ever wired to different

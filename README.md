@@ -7,7 +7,7 @@ Gradle version catalogs.
 
 ## What it does
 
-Once a day (the consumer owns the cron), the workflow moves every entry in
+On each scheduled run (the consumer owns the cron), the workflow moves every entry in
 `gradle/libs.versions.toml` to the newest **stable** release **within its
 current major**, runs the consumer's own Gradle checks against the result,
 and opens one batched pull request with auto-merge armed, so a clean batch
@@ -16,7 +16,11 @@ human (failing checks, a review flag, or no auto-merge) is assigned to the
 repo owner, so a clean one sends no notification. Opening a batch closes
 any earlier batch PR still open and deletes its branch, unless that PR
 carries a commit not authored by a bot (a hand fix), so a blocked batch
-leaves one open PR rather than one a day.
+leaves one open PR rather than one per run. Such a batch's PR title says
+why (`— CHECKS FAILING` or `— NEEDS HUMAN REVIEW`), but its commit is
+always plain `Update dependencies`: a rebase merge keeps the commit
+subject, so once a person fixes the batch and merges it, no marker reaches
+`main` or the release notes.
 
 - **No majors.** A major is a deliberate, human-initiated migration. The
   newest major is *reported* in the PR body under "Held back", never taken.
