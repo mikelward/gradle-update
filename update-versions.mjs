@@ -1668,11 +1668,52 @@ export const httpsFetcher = async (url, init) => {
   }
 };
 
+// Statuses a repository uses to say "not now" rather than "no": Maven
+// Central and the Gradle plugin portal answer 429 when too many requests
+// arrive from one address, as GitHub's shared runners do when the fleet's
+// batches start together (2026-12-20: androidlog and clothescast held every
+// key on 429s and failed). Waiting as asked and asking again is the
+// protocol, not a flake retry; anything else still reads as an error.
+const RETRYABLE_STATUSES = new Set([429, 503]);
+const MAX_RETRY_WAIT_MS = 60_000;
+
+// How long a response asks the client to wait: Retry-After as seconds or an
+// HTTP date, capped so one answer cannot stall the batch; else exponential
+// backoff from 5 s.
+export const retryDelayMs = (res, attempt, now = Date.now()) => {
+  const header = res.headers.get("retry-after");
+  if (header !== null && header.trim() !== "") {
+    const seconds = Number(header);
+    const ms = Number.isFinite(seconds) ? seconds * 1000 : new Date(header).getTime() - now;
+    if (Number.isFinite(ms)) return Math.min(Math.max(ms, 0), MAX_RETRY_WAIT_MS);
+  }
+  return Math.min(5_000 * 2 ** attempt, MAX_RETRY_WAIT_MS);
+};
+
+// Wraps a fetcher so a 429 or 503 is asked again, up to `retries` times,
+// after the wait the repository named. The last answer is returned as-is, so
+// a repository that stays busy is still reported as an error by the caller.
+export const politeFetcher = (
+  fetcher,
+  { retries = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (m) => console.error(m) } = {},
+) =>
+  async (url, init) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetcher(url, init);
+      if (!RETRYABLE_STATUSES.has(res.status) || attempt >= retries) return res;
+      const wait = retryDelayMs(res, attempt);
+      log(`${url}: HTTP ${res.status}, asking again in ${Math.round(wait / 1000)} s (retry ${attempt + 1} of ${retries})`);
+      // Drain the body so the connection can be reused.
+      await res.body?.cancel?.();
+      await sleep(wait);
+    }
+  };
+
 const main = async () => {
   const args = parseArgs(process.argv.slice(2));
   const text = readFileSync(args.catalog, "utf8");
   const report = await updateCatalog(text, {
-    fetcher: httpsFetcher,
+    fetcher: politeFetcher(httpsFetcher),
     cooldownDays: args.cooldownDays,
     // Appended, never replacing: a consumer still needs Central and Google
     // for everything that is not its own.
