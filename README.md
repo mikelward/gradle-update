@@ -123,6 +123,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
+      issues: write
 ```
 
 The called workflow downscopes those permissions per job; the job that runs
@@ -186,6 +187,15 @@ instead of landing unattended. Review checks run in the same untrusted
 window as the checks; tracked files they modify are diffed into the report
 as the thing the human reviews, then restored — they observe, they never
 publish.
+
+## When a run fails
+
+A run that fails opens an issue titled after the caller's workflow (`gradle update
+is failing`), mentions the repository owner and assigns it to them. Later
+failures comment on that issue while it stays open, and the next run that
+succeeds closes it. A cancelled run does neither. This is why the caller
+grants `issues: write`: without it GitHub refuses to start the run at all,
+not only the report.
 
 ## Depending on a repository you publish yourself
 
