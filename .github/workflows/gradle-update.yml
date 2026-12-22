@@ -1337,7 +1337,8 @@ jobs:
     needs: update
     if: needs.update.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Re-asking a busy repository can wait minutes per request.
+    timeout-minutes: 30
     # The environment whose secrets this job may read — see the
     # `environment` input. Only this job declares it, so an environment-
     # scoped credential is never delivered to the update job's runner.
