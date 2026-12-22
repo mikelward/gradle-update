@@ -1805,6 +1805,17 @@ test("updateCatalog says so when no jar build matches the new Robolectric", asyn
   assert.ok(report.errors.some((e) => /robolectricAndroidAll: no org\.robolectric:android-all-instrumented build matches Robolectric 4\.18\.1/.test(e)));
 });
 
+test("updateCatalog names a newer jar at another instrumentation level instead of skipping it", async () => {
+  const { report } = await run(
+    ROBO_CATALOG,
+    roboModules({ jars: { "16-robolectric-13921718-i7": OLD, "16-robolectric-14000000-i8": OLD, "17-robolectric-14100000-i7": OLD } }),
+  );
+  assert.deepEqual(report.changes.map((c) => c.key), ["robolectric"]);
+  assert.deepEqual(report.errors, []);
+  assert.equal(report.unmanaged.length, 1);
+  assert.match(report.unmanaged[0], /robolectricAndroidAll: .* stays at 16-robolectric-13921718-i7; 16-robolectric-14000000-i8 is at another/);
+});
+
 test("updateCatalog holds Robolectric and its jar while the matching jar is cooling down", async () => {
   // Robolectric's own cooldown is waived; the jar's is not.
   const { report } = await run(

@@ -36,7 +36,8 @@ subject, so once a person fixes the batch and merges it, no marker reaches
   Robolectric release looks for, which Robolectric records only in code. When
   Robolectric moves, the pin moves to the newest build of the same Android
   version and instrumentation level published no later than that release,
-  and never on its own. No match is reported, not guessed.
+  and never on its own. No match is reported, not guessed, and so is a newer
+  build at another instrumentation level.
 - **Shared version keys move together.** A key referenced by several
   libraries only moves to a version published for every one of them.
 - **Stable only.** `alpha` / `beta` / `rc` / `M1` / `eap` / `dev` /

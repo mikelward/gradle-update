@@ -691,6 +691,20 @@ export const isRobolectricJarStep = (from, to) => {
   return b.build > a.build || (b.build === a.build && b.revision > a.revision);
 };
 
+// The newest later build of the same Android version at another
+// instrumentation level, or null: never taken, only named in the report.
+export const newerRobolectricJarAtOtherLevel = (current, versions) => {
+  const from = parseRobolectricJar(current);
+  if (!from) return null;
+  const newer = versions
+    .map((version) => ({ version, jar: parseRobolectricJar(version) }))
+    .filter(({ jar }) =>
+      jar && jar.android === from.android && jar.instrumentation !== from.instrumentation &&
+      (jar.build > from.build || (jar.build === from.build && jar.revision > from.revision)))
+    .sort((a, b) => b.jar.build - a.jar.build || b.jar.revision - a.jar.revision);
+  return newer[0]?.version ?? null;
+};
+
 // The jar to pin beside Robolectric `robolectricTo`, or null to leave the
 // pin alone. `jarVersions` maps version -> repo, as fetchModuleVersions does;
 // `versionDate` is fetchVersionDate's shape. The matching build is the newest
@@ -1021,6 +1035,14 @@ export const updateCatalog = async (
       jarCooling ??= jar.key;
     } else if (decision.reasons.length > 0) {
       errors.push(`${jar.key}: no ${ROBOLECTRIC_JAR} build matches Robolectric ${robolectricChange.to}: ${decision.reasons.join("; ")}`);
+    } else {
+      // Not an error: this Robolectric may still use the pinned jar.
+      const other = newerRobolectricJarAtOtherLevel(jar.value, [...result.versions.keys()]);
+      if (other !== null) {
+        unmanaged.push(
+          `version ${jar.key}: ${ROBOLECTRIC_JAR} stays at ${jar.value}; ${other} is at another instrumentation level, so move it by hand if Robolectric's tests fail`,
+        );
+      }
     }
   }
   if (jarCooling !== null) {
