@@ -6,6 +6,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateCatalogUpdate, verifyUpstream } from "./check-gradle-update.mjs";
 
 const CATALOG = [
@@ -447,4 +452,42 @@ test("a step of Robolectric's framework jar to a later build passes; another And
   assert.equal(ok.ok, true, ok.errors.join("; "));
   const bad = validateCatalogUpdate(before, before.replace("16-robolectric-13921718-i7", "17-robolectric-14100000-i7"));
   assert.equal(bad.ok, false);
+});
+
+test("--verify-upstream asks again when a repository answers 429", () => {
+  const dir = mkdtempSync(join(tmpdir(), "check-gradle-update-"));
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: dir });
+    const catalog = (version) =>
+      `[versions]\nlib = "${version}"\n[libraries]\nlib = { module = "com.example:lib", version.ref = "lib" }\n`;
+    git("init", "-q");
+    writeFileSync(join(dir, "libs.toml"), catalog("1.0.0"));
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "old");
+    writeFileSync(join(dir, "libs.toml"), catalog("1.1.0"));
+    // Every URL is busy the first time it is asked.
+    writeFileSync(join(dir, "stub.mjs"), `
+      const asked = new Set();
+      globalThis.fetch = async (url) => {
+        if (!asked.has(String(url))) {
+          asked.add(String(url));
+          return new Response("", { status: 429, headers: { "retry-after": "0" } });
+        }
+        return new Response(
+          "<metadata><versioning><versions><version>1.0.0</version><version>1.1.0</version></versions></versioning></metadata>",
+          { status: 200, headers: { "last-modified": "Wed, 01 Jan 2025 00:00:00 GMT" } },
+        );
+      };
+    `);
+    const script = fileURLToPath(new URL("./check-gradle-update.mjs", import.meta.url));
+    const r = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(join(dir, "stub.mjs")).href, script, "--catalog", "libs.toml", "--verify-upstream"],
+      { cwd: dir, encoding: "utf8" },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, "lib: 1.0.0 -> 1.1.0\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -44,6 +44,7 @@ import {
   parseCoordinates,
   parseRepositories,
   moduleOf,
+  politeFetcher,
   parseCatalog,
   splitList,
   variantOf,
@@ -303,7 +304,8 @@ const main = async () => {
   }
   if (verify) {
     const upstreamErrors = await verifyUpstream(newText, changes, {
-      fetcher: httpsFetcher,
+      // The same patience as the update job: a busy repository must not throw away a checked batch.
+      fetcher: politeFetcher(httpsFetcher),
       cooldownDays,
       repositories: [...REPOSITORIES, ...parseRepositories(extraRepositories)],
       noCooldownFor: parseCoordinates(noCooldownFor),
