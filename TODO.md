@@ -21,25 +21,10 @@
       docs path, so `AGENTS.md` cannot silently grow past Antigravity's
       24,000-byte per-file rule cap, which truncates the tail.
 
-## Reconsider later
-
-- **`docs/PAT.md`'s personal access token is the currently used path for
-  authoring the weekly PR, not `docs/GITHUB_APP.md`'s GitHub App** (repo
-  owner decision, 2026-08-19): simpler one-time setup while every consumer
-  is single-owner, at the cost of a broader-blast-radius credential tied to
-  a real user account rather than the App's narrower, independently
-  revocable, per-repo installation. **Switch back once a consumer repository
-  takes external contributions** — a PAT's blast radius matters more once
-  people other than the owner have any access to the repository or its
-  Actions logs. Reversible without a workflow change: both paths are
-  already wired into `gradle-update.yml` (the App takes priority over
-  `token` if both are set), so reverting is re-pointing a
-  consumer's `secrets:` block, not touching the reusable workflow.
-
 ## Decisions needing review
 
 - **A dead batch credential falls back to GITHUB_TOKEN** (2026-12-18, ported
-  from npm-update): a 401 from the PAT or App token opens the PR as
+  from npm-update): a 401 from the App token opens the PR as
   GITHUB_TOKEN with a warning in the body, rather than failing the run. The
   alternative was failing loudly, which is what happened for weeks unseen.
 - **`ci-workflow` defaults to `ci.yml`** (2026-12-18): no consumer has an
@@ -66,10 +51,9 @@ Autopilot guesses (2026-08-17), recorded so they get a human look:
   rather than registering a separate one for this hub (2026-08-19): the
   permissions are byte-identical (Contents RW + Pull requests RW), so
   there's nothing Gradle-specific to isolate by splitting them, and one
-  fewer private key to generate and store. Consumer secrets are still named
-  per-hub (`GRADLE_UPDATE_APP_ID` / `GRADLE_UPDATE_APP_PRIVATE_KEY`) so this
-  is reversible without a doc rewrite — a later separate App is just a new
-  registration plus re-pointing those two secrets, not a workflow change.
+  fewer private key to generate and store. Every language's batch reads the
+  same two secrets, `UPDATE_APP_ID` and `UPDATE_APP_PRIVATE_KEY`, so a
+  repository with several needs one pair.
 
 ## Alternatives considered and parked
 
