@@ -1,8 +1,6 @@
 # Running the weekly batch as a GitHub App, not the default token
 
-**The current path.** The fleet's batches run as the shared
-`mikelward-update` App. `docs/PAT.md` covers the older PAT setup; when both
-are set, the App wins.
+The fleet's batches run as the shared `mikelward-update` App.
 
 ## The problem this solves
 
@@ -47,9 +45,9 @@ for the registration steps, then:
    → Install App → pick the account → select repositories explicitly rather
    than "All repositories", so adding a new repository to the account never
    silently grants this App access to it).
-2. **Add two secrets to each consumer repository's `gradle-update` environment**
-   (Settings → Environments → `gradle-update` → Environment secrets; or, from
-   mikelward/repo, `repo secrets --name NAME --env gradle-update --file PATH
+2. **Add two secrets to each consumer repository's `update` environment**
+   (Settings → Environments → `update` → Environment secrets; or, from
+   mikelward/repo, `repo secrets --name NAME --env update --file PATH
    OWNER/REPO...` once per secret, which creates the environment when it is
    missing) — repeated per repository because a personal GitHub account has
    no account-wide secret store the way an organization does, and as
@@ -58,21 +56,17 @@ for the registration steps, then:
    update job included, where plugin and dependency code runs with sudo,
    while an environment secret reaches only the job that declares the
    environment, and only the publish job does:
-   - `GRADLE_UPDATE_APP_ID` — the App ID.
-   - `GRADLE_UPDATE_APP_PRIVATE_KEY` — the full contents of the App's `.pem`
+   - `UPDATE_APP_ID` — the App ID.
+   - `UPDATE_APP_PRIVATE_KEY` — the full contents of the App's `.pem`
      private key file, unmodified (`-----BEGIN RSA PRIVATE KEY-----` line and
      all).
 
-   Named `GRADLE_UPDATE_*` here even when it's the same App instance as
-   `rust-update`'s: each consumer repository's secrets are independent (a
-   personal GitHub account has no account-wide secret store the way an
-   organization does), and naming them per-hub keeps a consumer that runs
-   both `rust-update` and `gradle-update` from having to reason about which
-   hub a shared secret name belongs to.
+   Every language's batch reads these two, so a repository with several needs one
+   pair. `repo setup --credential` in mikelward/repo places them.
 
 ## What the consumer's caller workflow passes
 
-The publish job reads both from the `gradle-update` environment when the caller
+The publish job reads both from the `update` environment when the caller
 passes `secrets: inherit` — the only way an environment secret can reach a
 called workflow. A consumer opts in like this:
 
@@ -88,8 +82,7 @@ jobs:
     # `inherit`, not a `secrets:` block naming the pair: an environment
     # secret reaches a called workflow no other way. zizmor flags this
     # (secrets-inherit); allow it for this file in .github/zizmor.yml, with
-    # this reason. The older `secrets: app-id: ...` block still works but
-    # delivers the key to every job's runner.
+    # this reason.
     secrets: inherit
     with:
       # ...existing inputs...

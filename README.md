@@ -157,18 +157,12 @@ repository collaborator; dispatch sidesteps the gate. It must carry
 `workflow_dispatch` with a `pr` input on the consumer's default branch; set
 it empty to disable.
 
-An optional `token` secret lets a consumer supply a personal access token
-instead of GITHUB_TOKEN — a real user account IS a collaborator, so the pull
-requests it opens never hit the approval gate in the first place, and
-`ci-workflow` becomes unnecessary. See [`docs/PAT.md`](docs/PAT.md) for the
-one-time setup — the currently used path (see `TODO.md`). Two further
-optional secrets, `app-id` and `app-private-key`, do the same via a GitHub
-App installation instead; see [`docs/GITHUB_APP.md`](docs/GITHUB_APP.md).
-The App takes priority if both are set, so a leftover PAT that has since
-expired can't shadow a working App. Providing `app-id` without
-`app-private-key`, or vice versa, is refused: a partial credential mints no
-token. A credential GitHub rejects (HTTP 401: an expired or revoked PAT) no
-longer fails the batch: it opens its pull request as GITHUB_TOKEN instead,
+To open the pull request as a GitHub App instead, which is a collaborator, put
+`UPDATE_APP_ID` and `UPDATE_APP_PRIVATE_KEY` in the consumer's `update`
+environment; see [`docs/GITHUB_APP.md`](docs/GITHUB_APP.md). `ci-workflow` is
+then unnecessary. One without the other is refused: a partial credential mints
+no token. A credential GitHub rejects (HTTP 401: revoked, or its key deleted)
+doesn't fail the batch: it opens its pull request as GITHUB_TOKEN instead,
 dispatching CI as above, and says at the top of the body where to renew it.
 
 **Unattended landing needs the ruleset to require branches up to date**
